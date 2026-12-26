@@ -4,6 +4,8 @@ import Analysis from './Analysis.jsx';
 import { Comparison, TodaySummary } from './Insights.jsx';
 import { ageMinutes, alertLevel, gwh, mw, pct, stamp } from './format.js';
 
+// 새로고침 버튼은 내 PC에서 열었을 때만 보여준다. 배포 화면은 열 때 한 번 조회한다.
+const IS_LOCAL = ['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname);
 const PATHS = { current: '/api/current', today: '/api/today', mix: '/api/mix', gen: '/api/mix/history' };
 // 원본 API의 평소 지연을 감안한 '갱신 지연' 판정 기준(분)
 const STALE_MINUTES = { current: 20, today: 20, mix: 20, gen: 60 };
@@ -93,7 +95,7 @@ export default function App() {
       </main>
     );
   }
-  const button = (
+  const button = IS_LOCAL && (
     <button type="button" className="refresh" onClick={reload} disabled={loading}>
       {loading ? '조회 중…' : '↻ 새로고침'}
     </button>
@@ -181,7 +183,7 @@ export default function App() {
           <GenTrendChart items={gen.items} />
         </Panel>
       </div>
-      <footer className="label">자료: 한국전력거래소, 기상청, 공공데이터포털. 화면을 열 때와 새로고침을 누를 때 조회.</footer>
+      <footer className="label">자료: 한국전력거래소, 기상청, 공공데이터포털. {IS_LOCAL ? '화면을 열 때와 새로고침을 누를 때 조회.' : '화면을 열 때 조회.'}</footer>
     </main>
   );
 }
