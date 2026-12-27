@@ -1,21 +1,20 @@
 import { useEffect, useState } from 'react';
 import { Bar, BarChart, Cell, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { DataTable, LegendList, grid, tick, tooltipStyle } from './charts.jsx';
+import { DataTable, LegendList, grid, tick, timeAxis, tooltipStyle, useNarrow, yWidth } from './charts.jsx';
 import { clock, hhmm, minuteOfDay, mw, stamp } from './format.js';
 import { hourChanges, maxBy, minBy, sameWindow } from './stats.js';
 
-const HOUR_TICKS = Array.from({ length: 9 }, (_, i) => i * 180);
 const OPTIONS = [[1, '어제'], [7, '전주 같은 요일'], [364, '전년 같은 요일']];
 const signed = (v, format = mw) => `${v > 0 ? '+' : ''}${format(v)}`;
 const degree = (v) => (v == null ? '-' : `${v.toFixed(1)}℃`);
 const weekday = (d) => '일월화수목금토'[new Date(Date.UTC(+d.slice(0, 4), +d.slice(4, 6) - 1, +d.slice(6, 8))).getUTCDay()];
 const dateText = (d) => `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6, 8)} (${weekday(d)})`;
 
-function Card({ label, value, sub }) {
+function Card({ label, value, unit, sub }) {
   return (
     <div className="card stat">
       <div className="label">{label}</div>
-      <div className="value">{value}</div>
+      <div className="value">{value}{unit && <small>{unit}</small>}</div>
       {sub && <div className="label">{sub}</div>}
     </div>
   );
@@ -23,6 +22,7 @@ function Card({ label, value, sub }) {
 
 /** 오늘의 수급 기록. 이미 받은 데이터로만 계산한다. */
 export function TodaySummary({ items }) {
+  const narrow = useNarrow();
   if (!items.length) return null;
   const peak = maxBy(items, 'currPwrTot');
   const low = minBy(items, 'currPwrTot');
@@ -35,10 +35,10 @@ export function TodaySummary({ items }) {
   return (
     <>
       <div className="stats">
-        <Card label="오늘 최대수요" value={`${mw(peak.currPwrTot)} MW`} sub={hhmm(peak.time)} />
-        <Card label="오늘 최소수요" value={`${mw(low.currPwrTot)} MW`} sub={hhmm(low.time)} />
-        <Card label="최근 1시간 수요 변화" value={latest ? `${signed(latest.change)} MW` : '-'} sub={latest && `${hhmm(latest.time)} 기준`} />
-        <Card label="1시간 최대 증가 / 감소" value={up ? `▲${mw(up.change)} ▼${mw(Math.abs(down.change))}` : '-'}
+        <Card label="오늘 최대수요" value={mw(peak.currPwrTot)} unit="MW" sub={hhmm(peak.time)} />
+        <Card label="오늘 최소수요" value={mw(low.currPwrTot)} unit="MW" sub={hhmm(low.time)} />
+        <Card label="최근 1시간 수요 변화" value={latest ? signed(latest.change) : '-'} unit={latest && 'MW'} sub={latest && `${hhmm(latest.time)} 기준`} />
+        <Card label="1시간 최대 증가 / 감소" value={up ? <><span>▲{mw(up.change)}</span> <span>▼{mw(Math.abs(down.change))}</span></> : '-'}
           sub={up && `MW · ${hhmm(up.time)} / ${hhmm(down.time)}까지`} />
         <Card label="가장 빠듯했던 시각" value={hhmm(tight.time)} sub={`운영예비력 ${mw(tight.operReservePwr)} MW`} />
       </div>
@@ -50,7 +50,7 @@ export function TodaySummary({ items }) {
             <BarChart data={bars} margin={{ right: 20 }}>
               {grid}
               <XAxis dataKey="minute" tickFormatter={clock} tick={tick} stroke="var(--axis)" minTickGap={16} />
-              <YAxis tick={tick} stroke="var(--axis)" tickFormatter={mw} width={64} />
+              <YAxis tick={tick} stroke="var(--axis)" tickFormatter={mw} width={yWidth(narrow)} />
               <ReferenceLine y={0} stroke="var(--axis)" />
               <Tooltip {...tooltipStyle} cursor={{ fill: 'var(--grid)' }} labelFormatter={clock} formatter={(v) => [`${signed(v)} MW`, '증감']} />
               <Bar dataKey="change" isAnimationActive={false}>
@@ -79,17 +79,18 @@ function merge(today, base, key) {
 }
 
 function TwoDayChart({ rows, labels, format, unit, domain }) {
+  const narrow = useNarrow();
   const series = [
     { key: 'base', label: labels[1], color: 'var(--ink-2)', dash: '5 4' },
     { key: 'today', label: labels[0], color: 'var(--s1)' },
   ];
   return (
     <>
-      <ResponsiveContainer width="100%" height={260}>
+      <ResponsiveContainer width="100%" height={narrow ? 220 : 260}>
         <LineChart data={rows} margin={{ right: 20 }}>
           {grid}
-          <XAxis dataKey="minute" type="number" domain={[0, 1440]} ticks={HOUR_TICKS} interval={0} tickFormatter={clock} tick={tick} stroke="var(--axis)" />
-          <YAxis tick={tick} stroke="var(--axis)" tickFormatter={format} width={64} domain={domain} />
+          {timeAxis(narrow)}
+          <YAxis tick={tick} stroke="var(--axis)" tickFormatter={format} width={yWidth(narrow)} domain={domain} />
           <Tooltip {...tooltipStyle} labelFormatter={clock} formatter={(v) => `${format(v)}${unit}`} />
           {series.map((s) => (
             <Line key={s.key} dataKey={s.key} name={s.label} stroke={s.color} strokeWidth={2} strokeDasharray={s.dash}
@@ -133,12 +134,14 @@ export function Comparison({ version }) {
   const temps = result && merge(result.today.temps.items, result.base.temps.items, 'temp');
   const tempNow = result?.today.temps.items.at(-1);
   const tempSame = tempNow && result.base.temps.items.find((r) => r.time.slice(8) === tempNow.time.slice(8));
-  const diff = (a, b) => (a && b ? `${signed(a.demand - b.demand)} MW (${signed(((a.demand - b.demand) / b.demand) * 100, (v) => v.toFixed(1))}%)` : '-');
+  const diff = (a, b) => (a && b
+    ? <><span>{signed(a.demand - b.demand)} MW</span> <span>({signed(((a.demand - b.demand) / b.demand) * 100, (v) => v.toFixed(1))}%)</span></>
+    : '-');
 
   return (
     <>
-      <div className="controls">
-        <strong>비교 대상</strong>
+      <div className="controls compare">
+        <strong className="controls-title">비교 대상</strong>
         {OPTIONS.map(([n, label]) => (
           <button key={n} type="button" aria-pressed={offset === n} onClick={() => setOffset(n)}>{label}</button>
         ))}

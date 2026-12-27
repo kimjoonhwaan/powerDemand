@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Area, AreaChart, Bar, BarChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { DataTable, FuelBars, LegendList, grid, tick, tooltipStyle } from './charts.jsx';
+import { DataTable, FuelBars, LegendList, grid, tick, tooltipStyle, useNarrow, yWidth } from './charts.jsx';
 import { dayLabel, gwh, mw, pct } from './format.js';
 
 // 색은 실시간 화면과 같은 발전원을 따라간다.
@@ -29,14 +29,15 @@ async function getJson(url) {
 
 function Stack({ data, xKey, xFormat, format, unit, fuels, type, ticks }) {
   const Chart = type === 'bar' ? BarChart : AreaChart;
+  const narrow = useNarrow();
   return (
     <>
-      <ResponsiveContainer width="100%" height={320}>
+      <ResponsiveContainer width="100%" height={narrow ? 250 : 320}>
         <Chart data={data}>
           {grid}
           <XAxis dataKey={xKey} tickFormatter={xFormat} tick={tick} stroke="var(--axis)" minTickGap={24}
             {...(ticks && { ticks, interval: 0 })} />
-          <YAxis tick={tick} stroke="var(--axis)" tickFormatter={format} width={64} />
+          <YAxis tick={tick} stroke="var(--axis)" tickFormatter={format} width={yWidth(narrow)} />
           <Tooltip {...tooltipStyle} cursor={{ fill: 'var(--grid)' }} labelFormatter={xFormat}
             formatter={(v) => `${format(v)} ${unit}`}
             itemSorter={(item) => fuels.findIndex((f) => f.key === item.dataKey)} />
@@ -118,7 +119,7 @@ export default function Analysis() {
   return (
     <>
       <p className="label">정산 발전량 기준 (전력시장 발전기). {latest && `최신 데이터: ${latest}`}</p>
-      <form className="controls" onSubmit={(e) => { e.preventDefault(); load(range); }}>
+      <form className="controls range" onSubmit={(e) => { e.preventDefault(); load(range); }}>
         <input type="date" aria-label="시작일" required value={range.from} max={latest ?? undefined}
           onChange={(e) => setRange({ ...range, from: e.target.value })} />
         <span>~</span>
@@ -129,7 +130,7 @@ export default function Analysis() {
           <button key={n} type="button" disabled={loading || !latest} onClick={() => preset(range.to || latest, n)}>{n}일</button>
         ))}
       </form>
-      <div className="controls">
+      <div className="controls fuels">
         {FUELS.map((f) => (
           <label key={f.key}>
             <input type="checkbox" checked={selected.includes(f.key)} onChange={() => toggle(f.key)} />
